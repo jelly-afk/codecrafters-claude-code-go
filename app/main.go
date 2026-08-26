@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -74,4 +75,25 @@ func main() {
 
 	// TODO: Uncomment the line below to pass the first stage
 	fmt.Print(resp.Choices[0].Message.Content)
+
+	for _, toolCall := range resp.Choices[0].Message.ToolCalls {
+		switch toolCall.Function.Name {
+		case "Read":
+			var readArgs ReadArgs
+			err := json.Unmarshal([]byte(toolCall.Function.Arguments), &readArgs)
+			if err != nil {
+				panic(err)
+			}
+			data, err := os.ReadFile(readArgs.FilePath)
+			if err != nil {
+				panic(err)
+			}
+			fmt.Println(string(data))
+
+		}
+	}
+}
+
+type ReadArgs struct {
+	FilePath string `json:"file_path"`
 }
