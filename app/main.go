@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
+	"strings"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
@@ -82,6 +84,10 @@ type WriteArgs struct {
 	Content  string `json:"content"`
 }
 
+type BashArgs struct {
+	Command string `json:"command"`
+}
+
 var tools []openai.ChatCompletionToolUnionParam = []openai.ChatCompletionToolUnionParam{
 	openai.ChatCompletionFunctionTool(
 		openai.FunctionDefinitionParam{
@@ -113,6 +119,21 @@ var tools []openai.ChatCompletionToolUnionParam = []openai.ChatCompletionToolUni
 					"content": map[string]any{
 						"type":        "string",
 						"description": "The content to write to the file",
+					},
+				},
+			},
+		},
+	),
+	openai.ChatCompletionFunctionTool(
+		openai.FunctionDefinitionParam{
+			Name:        "Bash",
+			Description: openai.String("Execute a shell command"),
+			Parameters: shared.FunctionParameters{
+				"type": "object",
+				"properties": map[string]any{
+					"command": map[string]any{
+						"type":        "string",
+						"description": "The command to execute",
 					},
 				},
 			},
@@ -153,6 +174,22 @@ func execute_tool(tl openai.ChatCompletionMessageToolCallUnion) string {
 		if err != nil {
 			panic(err)
 		}
+	case "Bash":
+		var bashArgs BashArgs
+		err := json.Unmarshal([]byte(tl.Function.Arguments), &bashArgs)
+		if err != nil {
+			panic(err)
+		}
+		args := strings.Split(bashArgs.Command, " ")
+		var cmd *exec.Cmd
+		if len(args) == 1 {
+			cmd = exec.Command(args[0])
+		} else if len(args) >= 2 {
+
+			cmd = exec.Command(args[0], args[1:]...)
+		}
+		res, _ := cmd.CombinedOutput()
+		return string(res)
 	}
 	return ""
 }
