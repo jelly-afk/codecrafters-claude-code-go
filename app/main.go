@@ -31,69 +31,93 @@ func main() {
 	}
 
 	client := openai.NewClient(option.WithAPIKey(apiKey), option.WithBaseURL(baseUrl))
-	resp, err := client.Chat.Completions.New(context.Background(),
-		openai.ChatCompletionNewParams{
-			Model: "anthropic/claude-haiku-4.5",
-			Messages: []openai.ChatCompletionMessageParamUnion{
-				{
-					OfUser: &openai.ChatCompletionUserMessageParam{
-						Content: openai.ChatCompletionUserMessageParamContentUnion{
-							OfString: openai.String(prompt),
-						},
-					},
-				},
-			},
-			Tools: []openai.ChatCompletionToolUnionParam{
-				openai.ChatCompletionFunctionTool(
-					openai.FunctionDefinitionParam{
-						Name:        "Read",
-						Description: openai.String("Read and return the contents of a file"),
-						Parameters: openai.FunctionParameters{
-							"type": "object",
-							"properties": map[string]any{
-								"file_path": map[string]any{
-									"type":        "string",
-									"description": "The path to the file to read",
-								},
-							},
-							"required": []string{"file_path"},
-						},
-					},
-				),
+	messages := make([]openai.ChatCompletionMessageParamUnion, 0)
+	messages = append(messages, openai.ChatCompletionMessageParamUnion{
+		OfUser: &openai.ChatCompletionUserMessageParam{
+			Content: openai.ChatCompletionUserMessageParamContentUnion{
+				OfString: openai.String(prompt),
 			},
 		},
-	)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
-	}
-	if len(resp.Choices) == 0 {
-		panic("No choices in response")
-	}
-	// You can use print statements as follows for debugging, they'll be visible when running tests.
-	fmt.Fprintln(os.Stderr, "Logs from your program will appear here!")
+	})
+	for {
 
-	// TODO: Uncomment the line below to pass the first stage
-	fmt.Print(resp.Choices[0].Message.Content)
-
-	for _, toolCall := range resp.Choices[0].Message.ToolCalls {
-		switch toolCall.Function.Name {
-		case "Read":
-			var readArgs ReadArgs
-			err := json.Unmarshal([]byte(toolCall.Function.Arguments), &readArgs)
-			if err != nil {
-				panic(err)
-			}
-			data, err := os.ReadFile(readArgs.FilePath)
-			if err != nil {
-				panic(err)
-			}
-			fmt.Println(string(data))
+		resp, err := call_api(client, messages)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		if len(resp.Choices) == 0 {
+			panic("No choices in response")
+		}
+		if len(resp.Choices[0].Message.ToolCalls) <= 0 {
+			fmt.Println(resp.Choices[0].Message.Content)
+			break
+		}
+		messages = append(messages, resp.Choices[0].Message.ToParam())
+		for _, toolCall := range resp.Choices[0].Message.ToolCalls {
+			result := execute_tool(toolCall)
+			messages = append(messages, openai.ChatCompletionMessageParamUnion{
+				OfTool: &openai.ChatCompletionToolMessageParam{
+					Role:       "tool",
+					ToolCallID: toolCall.ID,
+					Content: openai.ChatCompletionToolMessageParamContentUnion{
+						OfString: openai.String(result),
+					},
+				},
+			})
 
 		}
 	}
+	// You can use print statements as follows for debugging, they'll be visible when running tests.
+	// fmt.Fprintln(os.Stderr, "Logs from your program will appear here!")
 }
 
 type ReadArgs struct {
 	FilePath string `json:"file_path"`
+}
+
+var tools []openai.ChatCompletionToolUnionParam = []openai.ChatCompletionToolUnionParam{
+	openai.ChatCompletionFunctionTool(
+		openai.FunctionDefinitionParam{
+			Name:        "Read",
+			Description: openai.String("Read and return the contents of a file"),
+			Parameters: openai.FunctionParameters{
+				"type": "object",
+				"properties": map[string]any{
+					"file_path": map[string]any{
+						"type":        "string",
+						"description": "The path to the file to read",
+					},
+				},
+				"required": []string{"file_path"},
+			},
+		},
+	),
+}
+
+func call_api(client openai.Client, messages []openai.ChatCompletionMessageParamUnion) (res *openai.ChatCompletion, err error) {
+	return client.Chat.Completions.New(context.Background(),
+		openai.ChatCompletionNewParams{
+			Model:    "anthropic/claude-haiku-4.5",
+			Messages: messages,
+			Tools:    tools,
+		},
+	)
+}
+
+func execute_tool(tl openai.ChatCompletionMessageToolCallUnion) string {
+	switch tl.Function.Name {
+	case "Read":
+		var readArgs ReadArgs
+		err := json.Unmarshal([]byte(tl.Function.Arguments), &readArgs)
+		if err != nil {
+			panic(err)
+		}
+		data, err := os.ReadFile(readArgs.FilePath)
+		if err != nil {
+			panic(err)
+		}
+		return string(data)
+	}
+	return ""
 }
