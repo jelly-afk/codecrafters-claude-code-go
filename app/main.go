@@ -9,6 +9,7 @@ import (
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v3/shared"
 )
 
 func main() {
@@ -76,6 +77,11 @@ type ReadArgs struct {
 	FilePath string `json:"file_path"`
 }
 
+type WriteArgs struct {
+	FilePath string `json:"file_path"`
+	Content  string `json:"content"`
+}
+
 var tools []openai.ChatCompletionToolUnionParam = []openai.ChatCompletionToolUnionParam{
 	openai.ChatCompletionFunctionTool(
 		openai.FunctionDefinitionParam{
@@ -90,6 +96,25 @@ var tools []openai.ChatCompletionToolUnionParam = []openai.ChatCompletionToolUni
 					},
 				},
 				"required": []string{"file_path"},
+			},
+		},
+	),
+	openai.ChatCompletionFunctionTool(
+		openai.FunctionDefinitionParam{
+			Name:        "Write",
+			Description: openai.String("Write content to a file"),
+			Parameters: shared.FunctionParameters{
+				"type": "object",
+				"properties": map[string]any{
+					"file_path": map[string]any{
+						"type":        "string",
+						"description": "The path of the file to write to",
+					},
+					"content": map[string]any{
+						"type":        "string",
+						"description": "The content to write to the file",
+					},
+				},
 			},
 		},
 	),
@@ -118,6 +143,16 @@ func execute_tool(tl openai.ChatCompletionMessageToolCallUnion) string {
 			panic(err)
 		}
 		return string(data)
+	case "Write":
+		var writeArgs WriteArgs
+		err := json.Unmarshal([]byte(tl.Function.Arguments), &writeArgs)
+		if err != nil {
+			panic(err)
+		}
+		err = os.WriteFile(writeArgs.FilePath, []byte(writeArgs.Content), os.ModeAppend)
+		if err != nil {
+			panic(err)
+		}
 	}
 	return ""
 }
